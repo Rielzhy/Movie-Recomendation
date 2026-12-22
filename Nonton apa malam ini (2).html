@@ -1,0 +1,885 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Nonton apa malam ini</title>
+<meta name="claude:search" content="Sistem rekomendasi film interaktif. Pengguna menggeser skala minat untuk sepuluh genre, lalu halaman menghitung kemiripan dengan puluhan film memakai cosine similarity dan menampilkan peringkat beserta alasan dan rumus perhitungannya. Ada juga model machine learning Naive Bayes yang dilatih dari penilaian Suka dan Tidak suka. Tampilan biru bersih dengan panel minat di kiri dan daftar hasil di kanan. Cocok sebagai demo content-based filtering untuk presentasi kecerdasan buatan.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+  /* Tata letak: panel minat di kiri (menempel saat scroll), daftar peringkat di kanan, lalu bedah rumus dan batas metode di bawah. */
+  :root {
+    --bg: #EEF2F8;
+    --surface: #FFFFFF;
+    --surface-2: #E4EAF4;
+    --ink: #0F1A2E;
+    --muted: #56637A;
+    --line: #CBD5E4;
+    --accent: #1F4FE0;
+    --accent-ink: #FFFFFF;
+    --accent-soft: #DCE6FF;
+    --font-display: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0C1220;
+      --surface: #141C30;
+      --surface-2: #1B2540;
+      --ink: #E6EBF7;
+      --muted: #9AA7C2;
+      --line: #2A3656;
+      --accent: #7C9BFF;
+      --accent-ink: #0C1220;
+      --accent-soft: #22305C;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0C1220;
+    --surface: #141C30;
+    --surface-2: #1B2540;
+    --ink: #E6EBF7;
+    --muted: #9AA7C2;
+    --line: #2A3656;
+    --accent: #7C9BFF;
+    --accent-ink: #0C1220;
+    --accent-soft: #22305C;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.55;
+    padding-block: 32px 56px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .page { max-width: 1080px; margin-inline: auto; }
+  h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+  p { margin: 0; }
+  button, select, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .top { margin-bottom: 28px; max-width: 62ch; }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 10px;
+  }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 700; letter-spacing: -0.02em; }
+  .lede { margin-top: 12px; color: var(--muted); font-size: 16px; }
+
+  .layout { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+  @media (min-width: 880px) {
+    .layout { grid-template-columns: 340px minmax(0, 1fr); gap: 28px; }
+    .panel { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  }
+
+  .panel, .results, .calc-wrap, .ml-wrap, .limits {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px;
+    min-width: 0;
+  }
+  .panel h2, .results h2 { font-size: 20px; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 18px; }
+  .chip-btn {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .chip-btn:hover { border-color: var(--accent); }
+  .chip-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+  .sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px 16px; }
+  .slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; min-width: 0; }
+  .slider label { font-size: 13px; font-weight: 500; }
+  .slider output { font-family: var(--font-mono); font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .slider input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--accent); }
+
+  .ghost {
+    margin-top: 18px;
+    background: none;
+    border: none;
+    padding: 4px 0;
+    color: var(--muted);
+    font-size: 13px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .ghost:hover { color: var(--ink); }
+
+  .res-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  .count { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .count select {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 4px 8px;
+  }
+
+  .list { list-style: none; margin: 0; padding: 0; }
+  .row {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) minmax(96px, 150px);
+    grid-template-areas: "rank main score";
+    gap: 6px 14px;
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+    align-items: start;
+  }
+  .row:first-child { border-top: none; }
+  .rank { grid-area: rank; font-family: var(--font-mono); color: var(--muted); font-size: 14px; padding-top: 3px; font-variant-numeric: tabular-nums; }
+  .row:first-child .rank { color: var(--accent); font-weight: 500; }
+  .main { grid-area: main; min-width: 0; }
+  .main h3 { font-size: 18px; font-weight: 600; }
+  .why { color: var(--muted); font-size: 13px; margin-top: 3px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .tag {
+    font-size: 12px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .tag.hit { background: var(--accent-soft); border-color: transparent; color: var(--ink); }
+  .score { grid-area: score; text-align: right; }
+  .score strong { font-family: var(--font-display); font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .row:first-child .score strong { color: var(--accent); }
+  .bar { height: 6px; background: var(--surface-2); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.25s ease; }
+  @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+  @media (max-width: 560px) {
+    .row { grid-template-columns: 24px minmax(0, 1fr); grid-template-areas: "rank main" ". score"; }
+    .score { text-align: left; display: flex; align-items: center; gap: 12px; }
+    .score .bar { flex: 1; margin-top: 0; }
+  }
+
+  .empty { padding: 28px 4px 12px; color: var(--muted); }
+
+  .below { display: grid; gap: 20px; margin-top: 20px; }
+  .calc-wrap h2, .ml-wrap h2, .limits h2 { font-size: 20px; font-weight: 600; }
+  .steps { margin: 14px 0 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
+  .formula {
+    margin-top: 16px;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    overflow-x: auto;
+  }
+  .calc-title { margin-top: 24px; font-family: var(--font-display); font-size: 16px; font-weight: 600; }
+  .table-scroll { overflow-x: auto; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; min-width: 420px; font-size: 14px; }
+  th, td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.03em; }
+  td.num { font-family: var(--font-mono); font-size: 13px; }
+  tr.on td { background: var(--accent-soft); }
+  tfoot td { font-weight: 600; border-bottom: none; }
+  .calc-lines { margin-top: 14px; display: grid; gap: 4px; font-family: var(--font-mono); font-size: 13px; overflow-x: auto; }
+  .calc-lines div { white-space: nowrap; }
+  .calc-lines .final { color: var(--accent); font-weight: 500; }
+
+  .fb { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .fb .chip-btn { padding: 4px 11px; }
+  .learn { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+  .learn h3 { font-size: 16px; font-weight: 600; }
+  .learn select { width: 100%; margin-top: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .picked { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .prof { display: grid; grid-template-columns: 90px 1fr 34px; gap: 4px 8px; align-items: center; font-size: 12px; margin-top: 12px; }
+  .prof .bar { margin: 0; }
+  .prof b { font-family: var(--font-mono); font-weight: 400; text-align: right; }
+  .mix { margin: 6px 0 4px; font-size: 13px; }
+  .mix input { width: 100%; accent-color: var(--accent); }
+
+  .theme { float: right; }
+  .qa { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+  .qa h2 { font-size: 20px; font-weight: 600; }
+  .log { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
+  .msg { padding: 8px 12px; border-radius: 10px; background: var(--surface-2); max-width: 85%; white-space: pre-line; align-self: flex-start; overflow-wrap: anywhere; }
+  .msg.me { align-self: flex-end; background: var(--accent); color: var(--accent-ink); }
+  .ask { display: flex; gap: 8px; margin-top: 10px; }
+  .ask input { flex: 1; min-width: 0; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; }
+  .qa .presets { margin: 0; }
+
+  .agents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .agent { text-align: left; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; cursor: pointer; }
+  .agent:hover { border-color: var(--accent); }
+  .agent strong { display: block; font-family: var(--font-display); }
+  .agent span { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .quiz { margin-bottom: 10px; }
+
+  .limits ul { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 8px; max-width: 72ch; }
+</style>
+
+<div class="page">
+  <button type="button" class="chip-btn theme" id="theme"></button>
+  <header class="top">
+    <p class="eyebrow">Content-based filtering · cosine similarity, cakupan genre, dan Naive Bayes</p>
+    <h1>Nonton apa malam ini</h1>
+    <p class="lede">Atur seberapa kamu suka tiap genre. Sistem membandingkan minatmu dengan <span id="n-film">34</span> film, lalu mengurutkannya dari yang paling mirip.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="panel" aria-labelledby="minat-h">
+      <h2 id="minat-h">Minatmu</h2>
+      <p class="hint">Geser dari 0 (tidak suka) sampai 5 (sangat suka). Halaman dibuka dengan contoh minat yang sudah terisi.</p>
+      <div class="presets" id="presets" role="group" aria-label="Contoh minat"></div>
+      <div class="sliders" id="sliders"></div>
+      <div class="learn">
+        <h3>Ajari sistemnya</h3>
+        <p class="hint">Pilih film yang kamu suka dan tidak kamu suka, atau tekan Suka / Tidak suka di hasil rekomendasi. Penilaian ini juga menjadi data latih model machine learning di bagian bawah.</p>
+        <select id="add" aria-label="Tambah film yang kamu suka"></select>
+        <select id="add-no" aria-label="Tambah film yang tidak kamu suka"></select>
+        <div class="picked" id="picked"></div>
+        <div class="prof" id="prof"></div>
+        <p class="hint">Profil hasil belajar (skala 0–1).</p>
+      </div>
+      <button type="button" class="ghost" id="reset">Kosongkan semua</button>
+    </aside>
+
+    <section class="results" aria-labelledby="hasil-h">
+      <div class="res-head">
+        <h2 id="hasil-h">Rekomendasi untukmu</h2>
+        <label class="count" for="count">Tampilkan
+          <select id="count">
+            <option value="5">5 film</option>
+            <option value="8" selected>8 film</option>
+            <option value="12">12 film</option>
+          </select>
+        </label>
+      </div>
+      <div class="mix">
+        <label for="div">Variasi rekomendasi: <output id="div-o">20%</output></label>
+        <input type="range" id="div" min="0" max="60" step="10" value="20">
+        <p class="hint">0% = murni paling mirip. Makin tinggi, film yang mirip satu sama lain makin diturunkan peringkatnya.</p>
+      </div>
+      <div id="out" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <div class="below">
+    <section class="qa" aria-labelledby="qa-h">
+      <h2 id="qa-h">Asisten dan tanya jawab</h2>
+      <p class="hint">Tanya soal film di daftar ini atau cara kerja sistemnya. Jawaban dibuat dari data dan aturan di halaman, bukan model bahasa.</p>
+      <div class="agents" id="agents"></div>
+      <div class="log" id="log" aria-live="polite"></div>
+      <div class="presets quiz" id="quiz"></div>
+      <div class="presets" id="examples"></div>
+      <form class="ask" id="ask"><input id="q" autocomplete="off" placeholder="Tulis pertanyaanmu…" aria-label="Pertanyaan"><button class="chip-btn" type="submit">Kirim</button></form>
+    </section>
+    <section class="calc-wrap" id="calc-wrap" aria-labelledby="calc-h">
+      <h2 id="calc-h">Cara skor dihitung</h2>
+      <ol class="steps">
+        <li>Profilmu (vektor A) dihitung dengan Rocchio relevance feedback: A = slider ÷ 5 + 0,75 × rata-rata film disukai − 0,25 × rata-rata film tidak disukai. Nilai negatif dijadikan 0.</li>
+        <li>Setiap film juga vektor B: sepuluh angka antara 0 dan 1 yang menunjukkan seberapa kuat genre itu muncul di film.</li>
+        <li>Cosine similarity mengukur sudut antara A dan B. Makin kecil sudutnya, makin mirip, dan skor mendekati 100%.</li>
+        <li>Skor = cos(θ) × cakupan. Cakupan adalah porsi bobot genre pilihanmu yang ada di film (bobot film minimal 0,5), sehingga film yang memenuhi lebih banyak pilihanmu naik.</li>
+        <li>Peringkat disusun satu per satu dengan Maximal Marginal Relevance (MMR), supaya hasilnya tidak seragam. λ = 1 − variasi.</li>
+      </ol>
+      <div class="formula">cos(θ) = (A · B) / (‖A‖ × ‖B‖)<br>Skor = cos(θ) × cakupan<br>MMR = λ × Skor − (1 − λ) × max cos(film, film terpilih)</div>
+      <h3 class="calc-title" id="calc-title"></h3>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Genre</th><th>Profil (A)</th><th>Film (B)</th><th>A × B</th></tr></thead>
+          <tbody id="calc-body"></tbody>
+          <tfoot id="calc-foot"></tfoot>
+        </table>
+      </div>
+      <div class="calc-lines" id="calc-lines"></div>
+    </section>
+
+    <section class="ml-wrap" id="ml" aria-labelledby="ml-h">
+      <h2 id="ml-h">Machine learning: Naive Bayes</h2>
+      <p class="hint">Rumus di atas membandingkan minat dengan film secara langsung. Model ini berbeda: ia belajar dari data. Film yang kamu tandai Suka dan Tidak suka menjadi data latih, lalu model memprediksi film lain.</p>
+      <ol class="steps">
+        <li>Fitur: setiap film diubah menjadi 10 nilai biner, 1 jika bobot genre minimal 0,5 dan 0 jika tidak.</li>
+        <li>Pelatihan: model menghitung seberapa sering tiap genre muncul di film Suka dan di film Tidak suka, ditambah 1 (Laplace smoothing) agar tidak ada probabilitas nol.</li>
+        <li>Prediksi: untuk film baru, skor tiap kelas adalah log prior ditambah jumlah log probabilitas genre. Selisih skor diubah menjadi P(Suka | film).</li>
+        <li>Asumsi "naive": model menganggap genre muncul saling bebas, sehingga probabilitasnya bisa dikalikan.</li>
+      </ol>
+      <div class="formula">P(Suka | film) ∝ P(Suka) × P(genre 1 | Suka) × P(genre 2 | Suka) × …</div>
+      <div class="presets"><button type="button" class="chip-btn" id="ml-demo">Isi contoh penilaian</button></div>
+      <div id="ml-out" aria-live="polite"></div>
+    </section>
+
+    <section class="limits" aria-labelledby="batas-h">
+      <h2 id="batas-h">Batas metode ini</h2>
+      <ul>
+        <li>Bobot genre tiap film disusun manual untuk demo ini, jadi angkanya perkiraan dan bukan data resmi.</li>
+        <li>Sistem hanya melihat genre. Ia tidak tahu kualitas film, pemeran, atau suasana yang kamu cari.</li>
+        <li>Rekomendasi cenderung mirip dengan yang sudah kamu suka, sehingga pilihan baru yang berbeda jarang muncul (filter bubble).</li>
+        <li>Untuk pengguna baru tanpa slider atau film pilihan, sistem belum bisa merekomendasikan apa pun (cold start). Layanan besar menutupnya dengan collaborative filtering, yaitu membandingkan kebiasaan banyak pengguna.</li>
+        <li>Model Naive Bayes di sini dilatih dari beberapa film saja, jadi hasilnya mudah berubah. Model juga hanya melihat genre dan menganggap genre saling bebas.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<script>
+  var KEYS = ['ak', 'ko', 'dr', 'ro', 'ho', 'sf', 'fa', 'an', 'mi', 'pe'];
+  var NAMES = ['Aksi', 'Komedi', 'Drama', 'Romantis', 'Horor', 'Fiksi ilmiah', 'Fantasi', 'Animasi', 'Misteri', 'Petualangan'];
+
+  var RAW = [
+    ['Interstellar', { sf: 1, dr: .7, pe: .6, mi: .2 }],
+    ['Inception', { sf: 1, ak: .8, mi: .7 }],
+    ['The Dark Knight', { ak: 1, dr: .5, mi: .4 }],
+    ['Spirited Away', { an: 1, fa: 1, pe: .7 }],
+    ['Your Name', { an: 1, ro: .9, fa: .7, dr: .6 }],
+    ['Frozen', { an: 1, fa: .8, pe: .5, ko: .3 }],
+    ['Toy Story', { an: 1, ko: .7, pe: .7 }],
+    ['Coco', { an: 1, fa: .7, dr: .5, pe: .5 }],
+    ['Up', { an: 1, pe: .8, dr: .7, ko: .5 }],
+    ['Spider-Man: Into the Spider-Verse', { an: 1, ak: .8, sf: .6, ko: .5 }],
+    ['Titanic', { ro: 1, dr: .9 }],
+    ['La La Land', { ro: .8, dr: .8, ko: .2 }],
+    ['The Notebook', { ro: 1, dr: .9 }],
+    ['Crazy Rich Asians', { ro: .8, ko: .8, dr: .3 }],
+    ['Ada Apa dengan Cinta?', { ro: 1, dr: .6, ko: .2 }],
+    ['Dilan 1990', { ro: 1, dr: .5, ko: .2 }],
+    ['The Conjuring', { ho: 1, mi: .6 }],
+    ['Get Out', { ho: .8, mi: .8, dr: .3, ko: .2 }],
+    ['A Quiet Place', { ho: .8, sf: .5, dr: .4 }],
+    ['Pengabdi Setan', { ho: 1, mi: .6, dr: .3 }],
+    ['KKN di Desa Penari', { ho: 1, mi: .5 }],
+    ['Laskar Pelangi', { dr: 1, ko: .3, pe: .3 }],
+    ['The Raid', { ak: 1 }],
+    ['Mad Max: Fury Road', { ak: 1, pe: .6, sf: .6 }],
+    ['Avengers: Endgame', { ak: 1, sf: .8, pe: .6, fa: .5, dr: .3 }],
+    ['The Fellowship of the Ring', { fa: 1, pe: 1, ak: .6, dr: .3 }],
+    ['Harry Potter and the Philosopher\u2019s Stone', { fa: 1, pe: .8, mi: .4, ko: .2 }],
+    ['Knives Out', { mi: 1, ko: .6, dr: .3 }],
+    ['Parasite', { dr: .9, mi: .5, ko: .4 }],
+    ['The Grand Budapest Hotel', { ko: 1, pe: .5, mi: .3 }],
+    ['The Hangover', { ko: 1, pe: .3 }],
+    ['Jumanji: Welcome to the Jungle', { ko: .8, pe: 1, ak: .6, fa: .5 }],
+    ['Warkop DKI Reborn', { ko: 1 }],
+    ['The Martian', { sf: 1, pe: .6, dr: .4, ko: .4 }],
+    ['Arrival', { sf: 1, dr: .8, mi: .7 }],
+    ['Shutter Island', { mi: 1, dr: .6, ho: .3 }],
+    ['Gone Girl', { mi: 1, dr: .7 }]
+  ];
+
+  var MOVIES = RAW.map(function (r) {
+    return { t: r[0], v: KEYS.map(function (k) { return r[1][k] || 0; }) };
+  });
+
+  var PRESETS = [
+    { name: 'Penggemar fiksi ilmiah', w: { sf: 5, pe: 3, ak: 3, mi: 2, dr: 2 } },
+    { name: 'Suka kisah romantis', w: { ro: 5, dr: 4, ko: 2 } },
+    { name: 'Penggemar horor', w: { ho: 5, mi: 4, dr: 1 } },
+    { name: 'Keluarga dan animasi', w: { an: 5, pe: 3, ko: 3, fa: 3 } }
+  ];
+
+  var fmt = function (n, d) {
+    d = d === undefined ? 2 : d;
+    return n.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  document.getElementById('n-film').textContent = MOVIES.length;
+
+  // Bangun slider
+  var slidersEl = $('sliders');
+  KEYS.forEach(function (k, i) {
+    var d = document.createElement('div');
+    d.className = 'slider';
+    d.innerHTML =
+      '<label for="s-' + k + '">' + NAMES[i] + '</label>' +
+      '<output id="o-' + k + '" for="s-' + k + '">0</output>' +
+      '<input type="range" id="s-' + k + '" min="0" max="5" step="1" value="0">';
+    slidersEl.appendChild(d);
+  });
+
+  // Bangun tombol contoh minat
+  var presetsEl = $('presets');
+  PRESETS.forEach(function (p, idx) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip-btn';
+    b.setAttribute('aria-pressed', 'false');
+    b.dataset.idx = idx;
+    b.textContent = p.name;
+    presetsEl.appendChild(b);
+  });
+
+  function getU() {
+    return KEYS.map(function (k) { return +$('s-' + k).value; });
+  }
+
+  var liked = [], disliked = [];
+  var KEY = 'nonton-v2';
+
+  var addEl = $('add');
+  addEl.add(new Option('Tambah film yang kamu suka…', ''));
+  MOVIES.map(function (m, i) { return [m.t, i]; })
+    .sort(function (a, b) { return a[0].localeCompare(b[0], 'id'); })
+    .forEach(function (p) { addEl.add(new Option(p[0], p[1])); });
+
+  function rate(i, kind) {
+    var list = kind === 'like' ? liked : disliked;
+    var was = list.indexOf(i) >= 0;
+    liked = liked.filter(function (x) { return x !== i; });
+    disliked = disliked.filter(function (x) { return x !== i; });
+    if (!was) (kind === 'like' ? liked : disliked).push(i);
+    render();
+  }
+
+  function mean(ids, j) {
+    return ids.length ? ids.reduce(function (a, i) { return a + MOVIES[i].v[j]; }, 0) / ids.length : 0;
+  }
+
+  function profile() {
+    return getU().map(function (x, j) {
+      return Math.max(0, x / 5 + 0.75 * mean(liked, j) - 0.25 * mean(disliked, j));
+    });
+  }
+
+  // MMR: ambil film satu per satu, kurangi nilai yang terlalu mirip dengan yang sudah terpilih
+  function mmr(cands, n, lambda) {
+    var pool = cands.slice(), picked = [];
+    while (pool.length && picked.length < n) {
+      var best = 0, bestVal = -Infinity;
+      pool.forEach(function (c, i) {
+        var near = picked.reduce(function (mx, p) { return Math.max(mx, cosine(c.m.v, p.m.v)); }, 0);
+        var val = lambda * c.s - (1 - lambda) * near;
+        if (val > bestVal + 1e-12) { bestVal = val; best = i; }
+      });
+      picked.push(pool.splice(best, 1)[0]);
+    }
+    return picked;
+  }
+
+  function renderState(u) {
+    $('picked').innerHTML = liked.map(function (i) { return [i, 'like', 'Suka:']; })
+      .concat(disliked.map(function (i) { return [i, 'dislike', 'Tidak suka:']; }))
+      .map(function (p) {
+        return '<button type="button" class="chip-btn" data-i="' + p[0] + '" data-kind="' + p[1] + '" aria-label="Hapus ' + MOVIES[p[0]].t + '">' + p[2] + ' ' + MOVIES[p[0]].t + ' ×</button>';
+      }).join('');
+    var max = Math.max.apply(null, u.concat(1));
+    $('prof').innerHTML = u.map(function (x, j) {
+      return '<span>' + NAMES[j] + '</span><div class="bar"><i style="width:' + (x / max * 100) + '%"></i></div><b>' + fmt(x) + '</b>';
+    }).join('');
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ u: getU(), liked: liked.map(title), disliked: disliked.map(title), div: $('div').value }));
+    } catch (e) {}
+  }
+  function title(i) { return MOVIES[i].t; }
+
+  // Machine learning: Naive Bayes (Bernoulli) yang dilatih dari film Suka dan Tidak suka
+  function genreBits(i) {
+    return MOVIES[i].v.map(function (x) { return x >= 0.5 ? 1 : 0; });
+  }
+
+  function nbTrain() {
+    var count = function (ids) {
+      var c = KEYS.map(function () { return 0; });
+      ids.forEach(function (i) { genreBits(i).forEach(function (b, j) { c[j] += b; }); });
+      return c;
+    };
+    var cl = count(liked), cd = count(disliked), n = liked.length + disliked.length;
+    return {
+      pL: (liked.length + 1) / (n + 2),
+      pD: (disliked.length + 1) / (n + 2),
+      gL: cl.map(function (c) { return (c + 1) / (liked.length + 2); }),
+      gD: cd.map(function (c) { return (c + 1) / (disliked.length + 2); })
+    };
+  }
+
+  function nbPredict(m, i) {
+    var sL = Math.log(m.pL), sD = Math.log(m.pD);
+    genreBits(i).forEach(function (b, j) {
+      sL += Math.log(b ? m.gL[j] : 1 - m.gL[j]);
+      sD += Math.log(b ? m.gD[j] : 1 - m.gD[j]);
+    });
+    return { sL: sL, sD: sD, p: 1 / (1 + Math.exp(sD - sL)) };
+  }
+
+  function renderML() {
+    var box = $('ml-out');
+    if (!liked.length || !disliked.length) {
+      box.innerHTML = '<p class="empty">Model butuh data latih: minimal 1 film Suka dan 1 film Tidak suka. Tekan "Isi contoh penilaian", atau tandai film lewat panel kiri dan daftar rekomendasi.</p>';
+      return;
+    }
+    var m = nbTrain();
+    var preds = MOVIES.map(function (mv, i) { return { i: i, r: nbPredict(m, i) }; })
+      .filter(function (x) { return liked.indexOf(x.i) < 0 && disliked.indexOf(x.i) < 0; })
+      .sort(function (a, b) { return b.r.p - a.r.p || MOVIES[a.i].t.localeCompare(MOVIES[b.i].t, 'id'); });
+    if (!preds.length) {
+      box.innerHTML = '<p class="empty">Semua film sudah kamu nilai, jadi tidak ada lagi yang perlu diprediksi.</p>';
+      return;
+    }
+    var n = liked.length + disliked.length;
+    var rows = KEYS.map(function (k, j) {
+      return '<tr' + (m.gL[j] > m.gD[j] + 0.15 ? ' class="on"' : '') + '><td>' + NAMES[j] + '</td>' +
+        '<td class="num">' + fmt(m.gL[j]) + '</td><td class="num">' + fmt(m.gD[j]) + '</td></tr>';
+    }).join('');
+    var items = preds.slice(0, 6).map(function (x, k) {
+      var pct = Math.round(x.r.p * 100);
+      return '<li class="row"><span class="rank">' + (k + 1) + '</span>' +
+        '<div class="main"><h3>' + MOVIES[x.i].t + '</h3><p class="why">Genre: ' + (genresOf(x.i) || '-') + '</p></div>' +
+        '<div class="score"><strong>' + pct + '%</strong><div class="bar"><i style="width:' + pct + '%"></i></div></div></li>';
+    }).join('');
+    var top = preds[0], d = top.r.sD - top.r.sL;
+    box.innerHTML =
+      '<p class="hint">Dilatih dari ' + liked.length + ' film Suka dan ' + disliked.length + ' film Tidak suka. Baris yang disorot adalah genre yang lebih sering muncul di film Suka.</p>' +
+      '<h3 class="calc-title">Yang dipelajari model</h3>' +
+      '<div class="table-scroll"><table><thead><tr><th>Genre</th><th>P(genre | Suka)</th><th>P(genre | Tidak suka)</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<h3 class="calc-title">Prediksi untuk film yang belum kamu nilai</h3><ol class="list">' + items + '</ol>' +
+      '<h3 class="calc-title">Contoh: prediksi untuk \u201C' + MOVIES[top.i].t + '\u201D</h3>' +
+      '<div class="calc-lines">' +
+      '<div>P(Suka) = (' + liked.length + ' + 1) ÷ (' + n + ' + 2) = ' + fmt(m.pL, 3) + '</div>' +
+      '<div>P(Tidak suka) = (' + disliked.length + ' + 1) ÷ (' + n + ' + 2) = ' + fmt(m.pD, 3) + '</div>' +
+      '<div>Skor Suka = log P(Suka) + Σ log P(genre | Suka) = ' + fmt(top.r.sL) + '</div>' +
+      '<div>Skor Tidak suka = log P(Tidak suka) + Σ log P(genre | Tidak suka) = ' + fmt(top.r.sD) + '</div>' +
+      '<div>Selisih = ' + fmt(top.r.sD) + ' − (' + fmt(top.r.sL) + ') = ' + fmt(d) + '</div>' +
+      '<div class="final">P(Suka | film) = 1 ÷ (1 + e^' + fmt(d) + ') = ' + Math.round(top.r.p * 100) + '%</div>' +
+      '</div>';
+  }
+
+  function setU(w, presetIdx) {
+    KEYS.forEach(function (k) {
+      var v = w && w[k] ? w[k] : 0;
+      $('s-' + k).value = v;
+      $('o-' + k).textContent = v;
+    });
+    Array.prototype.forEach.call(presetsEl.children, function (b) {
+      b.setAttribute('aria-pressed', String(presetIdx !== undefined && +b.dataset.idx === presetIdx));
+    });
+    render();
+  }
+
+  function cosine(u, v) {
+    var d = 0, a = 0, b = 0;
+    for (var i = 0; i < u.length; i++) { d += u[i] * v[i]; a += u[i] * u[i]; b += v[i] * v[i]; }
+    return a && b ? d / Math.sqrt(a * b) : 0;
+  }
+
+  // Cakupan: porsi bobot genre pilihan yang benar-benar ada di film (bobot film minimal 0,5)
+  function coverage(u, v) {
+    var all = 0, ada = 0;
+    u.forEach(function (x, j) { all += x; if (v[j] >= 0.5) ada += x; });
+    return all ? ada / all : 0;
+  }
+  function match(u, v) { return cosine(u, v) * coverage(u, v); }
+
+  function render() {
+    var u = profile();
+    renderState(u);
+    renderML();
+    var out = $('out');
+    var calcWrap = $('calc-wrap');
+
+    if (!u.some(function (x) { return x > 0; })) {
+      out.innerHTML = '<p class="empty">Belum ada minat yang terbaca. Geser salah satu genre, pilih contoh minat, atau tambahkan film yang kamu suka.</p>';
+      calcWrap.hidden = true;
+      return;
+    }
+    calcWrap.hidden = false;
+
+    var scored = MOVIES.map(function (m, i) { return { m: m, i: i, s: match(u, m.v) }; })
+      .filter(function (x) { return x.s > 0 && liked.indexOf(x.i) < 0 && disliked.indexOf(x.i) < 0; })
+      .sort(function (a, b) { return b.s - a.s || a.m.t.localeCompare(b.m.t, 'id'); });
+
+    var n = +$('count').value;
+    var html = '<ol class="list">';
+    mmr(scored, n, 1 - $('div').value / 100).forEach(function (x, i) {
+      var pct = Math.min(100, Math.round(x.s * 100));
+      var contrib = KEYS.map(function (k, j) { return { j: j, c: u[j] * x.m.v[j] }; })
+        .filter(function (c) { return c.c > 0; })
+        .sort(function (a, b) { return b.c - a.c; })
+        .slice(0, 2)
+        .map(function (c) { return NAMES[c.j]; });
+      var why = contrib.length ? 'Cocok di ' + contrib.join(' dan ') : '';
+      var tags = KEYS.map(function (k, j) { return { j: j, v: x.m.v[j] }; })
+        .filter(function (g) { return g.v >= 0.5; })
+        .sort(function (a, b) { return b.v - a.v; })
+        .map(function (g) {
+          return '<span class="tag' + (u[g.j] > 0 ? ' hit' : '') + '">' + NAMES[g.j] + '</span>';
+        }).join('');
+      html +=
+        '<li class="row">' +
+          '<span class="rank">' + (i + 1) + '</span>' +
+          '<div class="main"><h3>' + x.m.t + '</h3><p class="why">' + why + '</p><div class="tags">' + tags + '</div><div class="fb">' +
+          '<button type="button" class="chip-btn" data-i="' + x.i + '" data-kind="like">Suka</button>' +
+          '<button type="button" class="chip-btn" data-i="' + x.i + '" data-kind="dislike">Tidak suka</button></div></div>' +
+          '<div class="score"><strong>' + pct + '%</strong><div class="bar"><i style="width:' + pct + '%"></i></div></div>' +
+        '</li>';
+    });
+    html += '</ol>';
+    out.innerHTML = html;
+
+    if (scored.length) renderCalc(u, scored[0]);
+    else calcWrap.hidden = true;
+  }
+
+  function renderCalc(u, top) {
+    var v = top.m.v;
+    $('calc-title').textContent = 'Contoh: skor untuk \u201C' + top.m.t + '\u201D';
+
+    var dot = 0, sa = 0, sb = 0;
+    var rows = '';
+    KEYS.forEach(function (k, i) {
+      var p = u[i] * v[i];
+      dot += p; sa += u[i] * u[i]; sb += v[i] * v[i];
+      rows += '<tr' + (p > 0 ? ' class="on"' : '') + '><td>' + NAMES[i] + '</td>' +
+        '<td class="num">' + fmt(u[i]) + '</td><td class="num">' + fmt(v[i]) + '</td><td class="num">' + fmt(p) + '</td></tr>';
+    });
+    $('calc-body').innerHTML = rows;
+    $('calc-foot').innerHTML = '<tr><td>Jumlah</td><td class="num">' + fmt(sa) + ' (kuadrat)</td><td class="num">' + fmt(sb) + ' (kuadrat)</td><td class="num">' + fmt(dot) + '</td></tr>';
+
+    var na = Math.sqrt(sa), nb = Math.sqrt(sb), c = dot / (na * nb);
+    $('calc-lines').innerHTML =
+      '<div>A · B = ' + fmt(dot) + '</div>' +
+      '<div>‖A‖ = √' + fmt(sa) + ' = ' + fmt(na) + '</div>' +
+      '<div>‖B‖ = √' + fmt(sb) + ' = ' + fmt(nb) + '</div>' +
+      '<div>cos(θ) = ' + fmt(dot) + ' ÷ (' + fmt(na) + ' × ' + fmt(nb) + ') = ' + fmt(c) + '</div>' +
+      '<div>Cakupan = ' + fmt(coverage(u, v)) + '</div>' +
+      '<div class="final">Skor = ' + fmt(c) + ' × ' + fmt(coverage(u, v)) + ' = ' + Math.min(100, Math.round(match(u, v) * 100)) + '%</div>';
+  }
+
+  // Event
+  slidersEl.addEventListener('input', function (e) {
+    var id = e.target.id;
+    if (id && id.indexOf('s-') === 0) {
+      $('o-' + id.slice(2)).textContent = e.target.value;
+      Array.prototype.forEach.call(presetsEl.children, function (b) { b.setAttribute('aria-pressed', 'false'); });
+      render();
+    }
+  });
+  presetsEl.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    var idx = +b.dataset.idx;
+    setU(PRESETS[idx].w, idx);
+  });
+  $('reset').addEventListener('click', function () { liked = []; disliked = []; $('div').value = 20; $('div-o').textContent = '20%'; setU({}, undefined); });
+  function onRate(e) {
+    var b = e.target.closest('button[data-kind]');
+    if (b) rate(+b.dataset.i, b.dataset.kind);
+  }
+  $('out').addEventListener('click', onRate);
+  $('picked').addEventListener('click', onRate);
+
+  var addNo = $('add-no');
+  addNo.add(new Option('Tambah film yang tidak kamu suka…', ''));
+  MOVIES.map(function (m, i) { return [m.t, i]; })
+    .sort(function (a, b) { return a[0].localeCompare(b[0], 'id'); })
+    .forEach(function (p) { addNo.add(new Option(p[0], p[1])); });
+  addNo.addEventListener('change', function () {
+    var i = addNo.value;
+    addNo.value = '';
+    if (i !== '' && disliked.indexOf(+i) < 0) rate(+i, 'dislike');
+  });
+  $('ml-demo').addEventListener('click', function () {
+    var idx = function (t) { return MOVIES.findIndex(function (m) { return m.t === t; }); };
+    liked = ['Interstellar', 'Inception', 'Arrival', 'The Martian'].map(idx);
+    disliked = ['Titanic', 'The Notebook', 'Dilan 1990'].map(idx);
+    render();
+  });
+  addEl.addEventListener('change', function () {
+    var i = addEl.value;
+    addEl.value = '';
+    if (i !== '' && liked.indexOf(+i) < 0) rate(+i, 'like');
+  });
+  $('div').addEventListener('input', function () { $('div-o').textContent = $('div').value + '%'; render(); });
+  $('count').addEventListener('change', render);
+
+  var saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (saved && saved.u) {
+    var find = function (t) { return MOVIES.findIndex(function (m) { return m.t === t; }); };
+    var ok = function (i) { return i >= 0; };
+    liked = (saved.liked || []).map(find).filter(ok);
+    disliked = (saved.disliked || []).map(find).filter(ok);
+    $('div').value = saved.div;
+    $('div-o').textContent = $('div').value + '%';
+    var w = {};
+    KEYS.forEach(function (k, i) { w[k] = saved.u[i]; });
+    setU(w);
+  } else {
+    setU(PRESETS[0].w, 0);
+  }
+
+  // Tema
+  function setTheme(t) {
+    document.documentElement.dataset.theme = t;
+    $('theme').textContent = t === 'dark' ? 'Mode terang' : 'Mode gelap';
+    try { localStorage.setItem('nonton-theme', t); } catch (e) {}
+  }
+  var theme = 'light';
+  try { theme = localStorage.getItem('nonton-theme') || 'light'; } catch (e) {}
+  setTheme(theme);
+  $('theme').addEventListener('click', function () { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); });
+
+  // Tanya jawab: kenali judul, genre, dan kata kunci
+  var norm = function (t) { return ' ' + t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' '; };
+  var ALIAS = [['aksi', 'action'], ['komedi', 'comedy', 'lucu'], ['drama', 'sedih'], ['romantis', 'romance', 'cinta'], ['horor', 'horror', 'seram'], ['fiksi ilmiah', 'sci fi', 'scifi'], ['fantasi', 'fantasy'], ['animasi', 'kartun', 'anime'], ['misteri', 'mystery', 'detektif'], ['petualangan', 'adventure']];
+  var SHORT = { 'ada apa dengan cinta': 'aadc', 'spider man into the spider verse': 'spider verse', 'the fellowship of the ring': 'lord of the rings', 'harry potter and the philosopher s stone': 'harry potter', 'jumanji welcome to the jungle': 'jumanji', 'avengers endgame': 'avengers', 'mad max fury road': 'mad max' };
+
+  function findMovie(q) {
+    var best = -1, len = 0;
+    MOVIES.forEach(function (m, i) {
+      var t = norm(m.t).trim();
+      [t, t.replace(/^the /, ''), SHORT[t]].forEach(function (n) {
+        if (n && n.length > len && q.indexOf(' ' + n + ' ') >= 0) { best = i; len = n.length; }
+      });
+    });
+    return best;
+  }
+  function genresOf(i) {
+    return NAMES.filter(function (n, j) { return MOVIES[i].v[j] >= 0.5; }).join(', ');
+  }
+  function ranked(vec, skip, score) {
+    return MOVIES.map(function (m, i) { return { t: m.t, i: i, s: (score || match)(vec, m.v) }; })
+      .filter(function (x) { return x.s > 0 && skip.indexOf(x.i) < 0; })
+      .sort(function (a, b) { return b.s - a.s; });
+  }
+  function list(a) {
+    return a.slice(0, 5).map(function (x, k) { return (k + 1) + '. ' + x.t + ' (' + Math.round(x.s * 100) + '%)'; }).join('\n');
+  }
+
+  function answer(text) {
+    var q = norm(text);
+    var has = function (re) { return re.test(q); };
+    var m = findMovie(q);
+    var g = ALIAS.map(function (a) { return a.some(function (w) { return q.indexOf(' ' + w + ' ') >= 0; }); })
+      .map(function (x) { return x ? 1 : 0; });
+    var u = profile(), seen = liked.concat(disliked);
+
+    if (m >= 0) {
+      if (has(/ (mirip|seperti|kayak|serupa) /)) return 'Film yang genrenya paling mirip ' + MOVIES[m].t + ':\n' + list(ranked(MOVIES[m].v, [m], cosine));
+      var s = match(u, MOVIES[m].v);
+      var same = NAMES.filter(function (n, j) { return u[j] > 0 && MOVIES[m].v[j] > 0; });
+      return MOVIES[m].t + '\nGenre: ' + genresOf(m) + '\nKecocokan dengan profilmu: ' + Math.round(s * 100) + '%' +
+        (same.length ? '\nTitik temunya: ' + same.join(', ') : '\nBelum ada genre yang bertemu dengan profilmu.') +
+        (liked.indexOf(m) >= 0 ? '\nKamu menandainya Suka.' : disliked.indexOf(m) >= 0 ? '\nKamu menandainya Tidak suka.' : '');
+    }
+    if (has(/ (naive|bayes|machine|ml) /)) return 'Machine learning di halaman ini memakai Naive Bayes. Model dilatih dari film yang kamu tandai Suka dan Tidak suka: ia menghitung seberapa sering tiap genre muncul di kedua kelompok, lalu memprediksi peluang kamu menyukai film lain. Lihat bagian "Machine learning: Naive Bayes".';
+    if (has(/ (cosine|kemiripan) /)) return 'Cosine similarity mengukur sudut antara vektor minatmu dan vektor genre film. Makin kecil sudutnya, makin mirip.';
+    if (has(/ (rocchio|belajar) /)) return 'Rocchio adalah cara sistem belajar dari penilaianmu: ia menggeser profilmu mendekati film yang kamu suka (bobot 0,75) dan menjauhi yang tidak kamu suka (bobot 0,25).';
+    if (has(/ (mmr|variasi) /)) return 'MMR (Maximal Marginal Relevance) adalah cara menjaga variasi: ia menurunkan peringkat film yang terlalu mirip dengan film di atasnya. Atur lewat slider Variasi rekomendasi.';
+    if (has(/ (cara kerja|bagaimana|gimana|algoritma|metode) /)) return 'Minatmu dan setiap film diubah jadi vektor 10 genre, dibandingkan dengan cosine similarity, dikalikan porsi genre pilihanmu yang ada di film, disesuaikan dari tombol Suka/Tidak suka, lalu diberi sedikit variasi supaya hasilnya tidak seragam.';
+    if (g.some(Boolean)) {
+      var f = ranked(g, disliked).filter(function (x) { return g.every(function (on, j) { return !on || MOVIES[x.i].v[j] >= 0.5; }); });
+      var label = NAMES.filter(function (n, j) { return g[j]; }).join(' + ');
+      return f.length ? 'Film ' + label + ':\n' + list(f) : 'Belum ada film ' + label + ' di daftar ini.';
+    }
+    if (has(/ (rekomendasi|rekomendasiin|saran|sarankan|nonton) /)) {
+      var r = ranked(u, seen);
+      return r.length ? 'Berdasarkan profilmu:\n' + list(r) : 'Isi dulu minatmu lewat slider atau pilih film yang kamu suka.';
+    }
+    if (has(/ (halo|hai|hi) /)) return 'Halo! Mau cari film apa?';
+    return 'Saya belum paham. Coba: "film horor", "mirip Interstellar", "tentang Parasite", atau "apa itu cosine similarity". Saya hanya tahu ' + MOVIES.length + ' film di daftar ini.';
+  }
+
+  function say(t, me) {
+    var d = document.createElement('div');
+    d.className = 'msg' + (me ? ' me' : '');
+    d.textContent = t;
+    $('log').appendChild(d);
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+  function ask(t) { if (t.trim()) { say(t, true); say(answer(t)); } }
+  ['Rekomendasi buat saya', 'Film horor apa?', 'Film mirip Interstellar', 'Bagaimana cara kerjanya?'].forEach(function (t) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip-btn'; b.textContent = t;
+    b.addEventListener('click', function () { ask(t); });
+    $('examples').appendChild(b);
+  });
+  $('ask').addEventListener('submit', function (e) { e.preventDefault(); ask($('q').value); $('q').value = ''; });
+
+  // Agen: tiap agen punya satu tugas, memakai profil yang sama
+  function agentSay(name, t) { say(name + '\n' + t); }
+  function why(i, u) {
+    var c = NAMES.map(function (n, j) { return { n: n, c: u[j] * MOVIES[i].v[j] }; })
+      .filter(function (x) { return x.c > 0; }).sort(function (a, b) { return b.c - a.c; });
+    var total = c.reduce(function (a, x) { return a + x.c; }, 0);
+    return c.map(function (x) { return '• ' + x.n + ': ' + Math.round(x.c / total * 100) + '% dari kecocokan'; }).join('\n');
+  }
+  function empty(name) { agentSay(name, 'Profilmu masih kosong. Jalankan Agen Pewawancara dulu.'); }
+
+  var turn = 0;
+  function kurator() {
+    var r = ranked(profile(), liked.concat(disliked));
+    if (!r.length) return empty('Agen Kurator');
+    var k = turn++ % Math.min(3, r.length), x = r[k];
+    agentSay('Agen Kurator', (k ? 'Alternatif lain' : 'Pilihan untuk malam ini') + ': ' + x.t + ' (' + Math.round(x.s * 100) + '%)\nGenre: ' + genresOf(x.i));
+  }
+  function penjelas() {
+    var u = profile(), r = ranked(u, liked.concat(disliked));
+    if (!r.length) return empty('Agen Penjelas');
+    agentSay('Agen Penjelas', 'Kenapa ' + r[0].t + ' ada di urutan teratas kemiripan:\n' + why(r[0].i, u));
+  }
+  // Penjelajah: genre utama film berada di luar tiga genre favorit
+  function penjelajah() {
+    var u = profile();
+    var fav = u.map(function (x, j) { return { j: j, x: x }; }).filter(function (o) { return o.x > 0; })
+      .sort(function (a, b) { return b.x - a.x; }).slice(0, 3).map(function (o) { return o.j; });
+    if (!fav.length) return empty('Agen Penjelajah');
+    var r = ranked(u, liked.concat(disliked)).filter(function (x) {
+      return fav.every(function (j) { return MOVIES[x.i].v[j] < 1; }) &&
+        MOVIES[x.i].v.some(function (v, j) { return v === 1 && fav.indexOf(j) < 0; });
+    });
+    if (!r.length) return agentSay('Agen Penjelajah', 'Belum ketemu film di luar kebiasaanmu.');
+    agentSay('Agen Penjelajah', 'Coba keluar dari kebiasaan: ' + r[0].t + '\nGenre: ' + genresOf(r[0].i) + '\nMasih ada benang merah ' + Math.round(r[0].s * 100) + '% dengan profilmu.');
+  }
+
+  var QUIZ = [
+    ['Lagi mau suasana apa?', [['Santai', { ko: 3 }], ['Tegang', { ak: 3, mi: 2 }], ['Haru', { dr: 4 }], ['Merinding', { ho: 5 }]]],
+    ['Nonton dengan siapa?', [['Sendiri', { mi: 2 }], ['Pasangan', { ro: 4 }], ['Keluarga', { an: 4, fa: 2 }], ['Teman', { ko: 2, ak: 2 }]]],
+    ['Dunia ceritanya?', [['Nyata', { dr: 2 }], ['Masa depan', { sf: 4 }], ['Sihir', { fa: 4 }], ['Alam terbuka', { pe: 4 }]]]
+  ];
+  function pewawancara(step, w) {
+    var box = $('quiz');
+    box.innerHTML = '';
+    if (step === QUIZ.length) {
+      liked = []; disliked = []; turn = 0;
+      setU(w);
+      agentSay('Agen Pewawancara', 'Selesai. Slider sudah saya atur sesuai jawabanmu dan daftar Suka/Tidak suka saya kosongkan. Saya teruskan ke Agen Kurator.');
+      return kurator();
+    }
+    agentSay('Agen Pewawancara', QUIZ[step][0]);
+    QUIZ[step][1].forEach(function (o) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip-btn'; b.textContent = o[0];
+      b.addEventListener('click', function () {
+        say(o[0], true);
+        Object.keys(o[1]).forEach(function (k) { w[k] = Math.min(5, (w[k] || 0) + o[1][k]); });
+        pewawancara(step + 1, w);
+      });
+      box.appendChild(b);
+    });
+  }
+
+  [['Pewawancara', '3 pertanyaan, lalu atur minatmu', function () { pewawancara(0, {}); }],
+   ['Kurator', 'Pilihkan satu film untuk malam ini', kurator],
+   ['Penjelas', 'Uraikan alasan rekomendasi', penjelas],
+   ['Penjelajah', 'Cari film di luar kebiasaanmu', penjelajah]
+  ].forEach(function (a) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'agent';
+    b.innerHTML = '<strong>' + a[0] + '</strong><span>' + a[1] + '</span>';
+    b.addEventListener('click', function () { $('quiz').innerHTML = ''; a[2](); });
+    $('agents').appendChild(b);
+  });
+  say('Halo! Pilih salah satu agen, atau tulis pertanyaanmu.');
+</script>
+
+</body></html>
